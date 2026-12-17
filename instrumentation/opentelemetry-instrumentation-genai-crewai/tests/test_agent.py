@@ -449,6 +449,37 @@ def test_native_tool_call_without_provider_id(
         assert GenAI.GEN_AI_TOOL_CALL_ID not in attributes
 
 
+@pytest.mark.usefixtures("instrument_crewai")
+@pytest.mark.parametrize(
+    "call_ids",
+    [[None], [None, "call_add_2"]],
+    ids=["single", "parallel"],
+)
+def test_crew_agent_executor_without_provider_id(
+    span_exporter: InMemorySpanExporter, call_ids: list[str | None]
+) -> None:
+    crew_agent_executor = pytest.importorskip(
+        "crewai.agents.crew_agent_executor"
+    )
+    llm = ScriptedLLM(
+        responses=[[native_add_call(i) for i in call_ids], TASK_ANSWER],
+        native=True,
+    )
+    agent = _agent(
+        llm,
+        tools=[AddTool()],
+        executor_class=crew_agent_executor.CrewAgentExecutor,
+    )
+
+    _execute_task(agent)
+
+    call_id_values = [
+        (span.attributes or {}).get(GenAI.GEN_AI_TOOL_CALL_ID)
+        for span in _spans(span_exporter, "execute_tool")
+    ]
+    assert sorted(call_id_values, key=lambda i: i or "") == call_ids
+
+
 def test_uninstrument_removes_spans(
     span_exporter: InMemorySpanExporter,
     instrument_crewai: CrewAIInstrumentor,

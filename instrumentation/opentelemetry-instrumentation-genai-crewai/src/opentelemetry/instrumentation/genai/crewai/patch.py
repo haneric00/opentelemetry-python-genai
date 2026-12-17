@@ -80,6 +80,9 @@ _CURRENT_AGENT_CALL: ContextVar[_AgentCall | None] = ContextVar(
 _NATIVE_TOOL_CALL_ID: ContextVar[str | None] = ContextVar(
     "opentelemetry_crewai_native_tool_call_id", default=None
 )
+_SYNTHETIC_TOOL_CALL_IDS: ContextVar[frozenset[str]] = ContextVar(
+    "opentelemetry_crewai_synthetic_tool_call_ids", default=frozenset()
+)
 
 
 @dataclass
@@ -561,6 +564,29 @@ def native_tool_call(
         return wrapped(*args, **kwargs)
 
 
+def crew_handle_native_tool_calls(
+    wrapped: Callable[..., Any],
+    instance: object,
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+) -> Any:
+    """
+    Wrap ``CrewAgentExecutor._handle_native_tool_calls(tool_calls, ...)``.
+
+    CrewAI names a call the provider left without an id ``call_{id(tool_call)}``.
+    """
+    tool_calls = bind_arguments(wrapped, args, kwargs).get("tool_calls")
+    calls = (
+        cast("list[Any]", tool_calls) if isinstance(tool_calls, list) else []
+    )
+    synthetic = frozenset(f"call_{id(tool_call)}" for tool_call in calls)
+    token = _SYNTHETIC_TOOL_CALL_IDS.set(synthetic)
+    try:
+        return wrapped(*args, **kwargs)
+    finally:
+        _SYNTHETIC_TOOL_CALL_IDS.reset(token)
+
+
 def crew_native_tool_call(
     wrapped: Callable[..., Any],
     instance: object,
@@ -569,5 +595,10 @@ def crew_native_tool_call(
 ) -> Any:
     """Wrap ``CrewAgentExecutor._execute_single_native_tool_call(*, call_id)``."""
     call_id = kwargs.get("call_id")
-    with _native_tool_call_id(call_id if isinstance(call_id, str) else None):
+    if (
+        not isinstance(call_id, str)
+        or call_id in _SYNTHETIC_TOOL_CALL_IDS.get()
+    ):
+        call_id = None
+    with _native_tool_call_id(call_id):
         return wrapped(*args, **kwargs)

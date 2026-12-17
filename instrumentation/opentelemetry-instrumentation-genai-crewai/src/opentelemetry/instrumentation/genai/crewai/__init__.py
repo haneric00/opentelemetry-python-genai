@@ -96,6 +96,13 @@ class CrewAIInstrumentor(BaseInstrumentor):
                 _resolve(
                     "crewai.agents.crew_agent_executor", "CrewAgentExecutor"
                 ),
+                "_handle_native_tool_calls",
+                patch.crew_handle_native_tool_calls,
+            ),
+            (
+                _resolve(
+                    "crewai.agents.crew_agent_executor", "CrewAgentExecutor"
+                ),
                 "_execute_single_native_tool_call",
                 patch.crew_native_tool_call,
             ),
